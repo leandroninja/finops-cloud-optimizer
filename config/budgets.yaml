@@ -1,0 +1,131 @@
+---
+# Budget configuration for FinOps Cloud Optimizer
+# Supports multi-cloud budgets with team-level and service-level granularity
+
+global:
+  currency: USD
+  notification_channels:
+    - slack
+    - teams
+  default_thresholds: [75, 90, 100]
+
+budgets:
+
+  # ── AWS Budgets ─────────────────────────────────────────────────────────────
+  - name: aws-monthly-total
+    cloud: AWS
+    amount: 50000
+    period: MONTHLY
+    description: "Total AWS monthly spend cap"
+    thresholds: [75, 90, 100]
+    alert_channels:
+      - slack: "#finops-alerts"
+      - teams: "FinOps Alerts"
+    filters:
+      linked_accounts: []  # empty = all accounts
+
+  - name: aws-ec2-compute
+    cloud: AWS
+    amount: 20000
+    period: MONTHLY
+    description: "EC2 compute budget across all instance families"
+    thresholds: [80, 95, 100]
+    filters:
+      services:
+        - "Amazon EC2"
+        - "Amazon EKS"
+
+  - name: aws-data-services
+    cloud: AWS
+    amount: 15000
+    period: MONTHLY
+    description: "RDS, ElastiCache, OpenSearch budget"
+    thresholds: [75, 90, 100]
+    filters:
+      services:
+        - "Amazon RDS"
+        - "Amazon ElastiCache"
+        - "Amazon OpenSearch Service"
+
+  - name: aws-team-platform
+    cloud: AWS
+    amount: 8000
+    period: MONTHLY
+    description: "Platform engineering team spend"
+    thresholds: [80, 100]
+    filters:
+      tags:
+        Team: platform
+
+  # ── Azure Budgets ───────────────────────────────────────────────────────────
+  - name: azure-monthly-total
+    cloud: Azure
+    amount: 30000
+    period: MONTHLY
+    description: "Total Azure subscription monthly cap"
+    thresholds: [75, 90, 100]
+    alert_channels:
+      - slack: "#finops-alerts"
+      - teams: "FinOps Alerts"
+
+  - name: azure-aks-workloads
+    cloud: Azure
+    amount: 12000
+    period: MONTHLY
+    description: "AKS cluster and node pools"
+    thresholds: [80, 95, 100]
+    filters:
+      resource_groups:
+        - rg-aks-prod
+        - rg-aks-staging
+
+  - name: azure-databricks
+    cloud: Azure
+    amount: 8000
+    period: MONTHLY
+    description: "Azure Databricks workspace costs"
+    thresholds: [75, 90, 100]
+    filters:
+      services:
+        - "Azure Databricks"
+
+  - name: azure-team-data
+    cloud: Azure
+    amount: 5000
+    period: MONTHLY
+    description: "Data engineering team spend"
+    thresholds: [80, 100]
+    filters:
+      tags:
+        CostCenter: data-engineering
+
+  # ── Oracle Cloud Budgets ────────────────────────────────────────────────────
+  - name: oci-monthly-total
+    cloud: OCI
+    amount: 10000
+    period: MONTHLY
+    description: "OCI tenancy monthly cap"
+    thresholds: [75, 90, 100]
+    alert_channels:
+      - slack: "#finops-alerts"
+
+  # ── Cross-cloud team budgets ────────────────────────────────────────────────
+  - name: team-devops-all-clouds
+    cloud: ALL
+    amount: 15000
+    period: MONTHLY
+    description: "DevOps team cross-cloud budget"
+    thresholds: [80, 100]
+    filters:
+      tags:
+        Team: devops
+
+  - name: team-ml-all-clouds
+    cloud: ALL
+    amount: 20000
+    period: MONTHLY
+    description: "Machine learning team cross-cloud budget (GPU + training costs)"
+    thresholds: [75, 90, 100]
+    filters:
+      tags:
+        Team: ml-platform

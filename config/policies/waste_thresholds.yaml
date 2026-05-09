@@ -1,0 +1,120 @@
+---
+# Waste detection policy thresholds
+# Controls what qualifies as waste and the minimum cost to report
+
+global:
+  min_monthly_cost_usd: 5.0       # below this, ignore as noise
+  idle_days_threshold: 7          # days with no activity = idle
+  auto_remediate: false           # set true only with human review gate
+  notification_on_detect: true
+
+resource_policies:
+
+  # ── Unattached Storage ──────────────────────────────────────────────────────
+  ebs_volume:
+    cloud: AWS
+    idle_after_days: 7
+    min_cost_usd: 5.0
+    auto_snapshot_before_delete: true
+    action: notify
+    severity: MEDIUM
+
+  managed_disk_azure:
+    cloud: Azure
+    idle_after_days: 7
+    min_cost_usd: 5.0
+    action: notify
+    severity: MEDIUM
+
+  # ── Idle Compute ─────────────────────────────────────────────────────────────
+  ec2_low_cpu:
+    cloud: AWS
+    cpu_utilization_avg_threshold_pct: 5.0   # avg over 14 days
+    min_running_days: 14
+    min_cost_usd: 50.0
+    action: rightsize_recommend
+    severity: HIGH
+
+  azure_vm_deallocated_premium:
+    cloud: Azure
+    min_stopped_days: 3
+    disk_type_filter: [Premium_LRS, UltraSSD_LRS]
+    min_cost_usd: 20.0
+    action: convert_disk_tier
+    severity: MEDIUM
+
+  # ── Idle Networking ──────────────────────────────────────────────────────────
+  alb_idle:
+    cloud: AWS
+    no_traffic_days: 7
+    min_cost_usd: 16.0
+    action: notify_and_schedule_deletion
+    severity: HIGH
+    grace_period_days: 3
+
+  public_ip_unassociated:
+    cloud: Azure
+    sku_filter: [Standard]
+    action: notify
+    severity: LOW
+    min_cost_usd: 3.0
+
+  nat_gateway_idle:
+    cloud: AWS
+    no_traffic_bytes_threshold: 0
+    observation_days: 7
+    min_cost_usd: 32.0
+    action: notify
+    severity: HIGH
+
+  # ── Idle Databases ───────────────────────────────────────────────────────────
+  rds_low_connections:
+    cloud: AWS
+    avg_connections_threshold: 1
+    observation_days: 14
+    min_cost_usd: 30.0
+    action: rightsize_recommend
+    severity: MEDIUM
+
+  # ── Empty / Redundant Storage ─────────────────────────────────────────────
+  s3_empty_bucket:
+    cloud: AWS
+    max_objects: 0
+    min_age_days: 30
+    action: notify
+    severity: LOW
+    min_cost_usd: 0.0
+
+  # ── Orphaned Snapshots ────────────────────────────────────────────────────
+  ebs_snapshot_old:
+    cloud: AWS
+    older_than_days: 90
+    action: notify
+    severity: LOW
+    min_cost_usd: 5.0
+
+  azure_disk_snapshot_old:
+    cloud: Azure
+    older_than_days: 90
+    action: notify
+    severity: LOW
+    min_cost_usd: 5.0
+
+# Exemption rules — resources matching these are never flagged as waste
+exemptions:
+  - tag_key: ExpiresAt
+    description: "Resource has a scheduled expiry — managed lifecycle"
+  - tag_key: FinOpsExempt
+    allowed_values: ["true"]
+    description: "Manually exempted by FinOps team review"
+  - name_pattern: "^dr-.*"
+    description: "Disaster recovery resources — intentionally idle"
+  - name_pattern: ".*-baseline-.*"
+    description: "Performance baseline environments"
+
+# Reporting
+reporting:
+  schedule: "0 6 * * *"      # daily at 6 AM UTC
+  report_format: [html, slack, teams]
+  top_n_resources: 20
+  include_exempted: false
