@@ -1,0 +1,90 @@
+---
+# Cost allocation tag taxonomy for multi-cloud chargeback and showback
+# Tags are normalized across clouds for unified reporting
+
+mandatory_tags:
+  - key: Environment
+    description: "Deployment environment"
+    allowed_values: [dev, staging, prod, dr]
+    enforce_on: [AWS, Azure, OCI]
+
+  - key: Team
+    description: "Owning team responsible for the resource"
+    allowed_values:
+      - platform
+      - data-engineering
+      - ml-platform
+      - devops
+      - security
+      - finops
+    enforce_on: [AWS, Azure, OCI]
+
+  - key: CostCenter
+    description: "Financial cost center for chargeback"
+    pattern: "^CC-[0-9]{4}$"
+    examples: ["CC-1001", "CC-2034"]
+    enforce_on: [AWS, Azure]
+
+  - key: Project
+    description: "Business project or initiative"
+    enforce_on: [AWS, Azure, OCI]
+
+optional_tags:
+  - key: Owner
+    description: "Resource owner email for notifications"
+    pattern: "^[^@]+@[^@]+\\.[^@]+$"
+
+  - key: CreatedAt
+    description: "Resource creation date (ISO 8601)"
+    pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+
+  - key: ExpiresAt
+    description: "Scheduled deletion date for temporary resources"
+    pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+
+  - key: Terraform
+    description: "Indicates resource is managed by Terraform"
+    allowed_values: ["true", "false"]
+
+  - key: DataClassification
+    description: "Data sensitivity level"
+    allowed_values: [public, internal, confidential, restricted]
+
+# Cloud-specific tag normalization mappings
+# Map cloud-native labels to the canonical tag taxonomy above
+normalization:
+  AWS:
+    "aws:createdBy": Owner
+    "kubernetes.io/cluster": Project
+    "eks:cluster-name": Project
+
+  Azure:
+    "ms-resource-usage": Project
+    "hidden-related:/subscriptions": null  # ignore system tags
+
+  OCI:
+    "Oracle-Tags.CreatedBy": Owner
+    "Oracle-Tags.CreatedOn": CreatedAt
+
+# Reporting dimensions
+# These define how costs are sliced in dashboards and reports
+reporting_dimensions:
+  primary:
+    - Team
+    - Environment
+    - Project
+  secondary:
+    - CostCenter
+    - DataClassification
+
+# Compliance rules
+compliance:
+  enforce_mandatory_on_create: true
+  auto_tag_enabled: true
+  auto_tag_rules:
+    - source_tag: Owner
+      target_tag: Team
+      mapping_file: config/owner_to_team_mapping.yaml
+  violation_action: notify   # notify | block | quarantine
+  violation_channel: "#finops-compliance"
+  scan_schedule: "0 2 * * *"  # daily at 2 AM
