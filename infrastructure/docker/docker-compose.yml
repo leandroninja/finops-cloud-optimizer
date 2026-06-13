@@ -1,0 +1,124 @@
+version: "3.9"
+
+x-common-env: &common-env
+  AZURE_SUBSCRIPTION_ID: ${AZURE_SUBSCRIPTION_ID}
+  AZURE_TENANT_ID: ${AZURE_TENANT_ID}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+  AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
+  DATABASE_URL: postgresql://finops:finops@postgres:5432/finops
+  SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+  TEAMS_WEBHOOK_URL: ${TEAMS_WEBHOOK_URL:-}
+  ENV: development
+
+services:
+
+  # ── FastAPI REST API ──────────────────────────────────────────────────────
+  api:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile
+    image: finops-api:local
+    container_name: finops-api
+    ports:
+      - "8000:8000"
+    environment:
+      <<: *common-env
+    volumes:
+      - ../../src:/app/src:ro
+      - ../../config:/app/config:ro
+      - reports_data:/app/reports
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.finops-api.rule=Host(`api.finops.local`)"
+
+  # ── Scheduler (cost collection + report generation) ──────────────────────
+  scheduler:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile
+    image: finops-api:local
+    container_name: finops-scheduler
+    command: ["python", "-m", "src.scheduler"]
+    environment:
+      <<: *common-env
+      COLLECTION_INTERVAL_HOURS: ${COLLECTION_INTERVAL_HOURS:-6}
+      REPORT_SCHEDULE: ${REPORT_SCHEDULE:-0 8 * * 1}
+    volumes:
+      - ../../src:/app/src:ro
+      - ../../config:/app/config:ro
+      - reports_data:/app/reports
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── PostgreSQL ────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: finops-postgres
+    environment:
+      POSTGRES_DB: finops
+      POSTGRES_USER: finops
+      POSTGRES_PASSWORD: finops
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../../scripts/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finops -d finops"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Grafana ───────────────────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:10.2.0
+    container_name: finops-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_INSTALL_PLUGINS: grafana-piechart-panel,grafana-worldmap-panel
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ../../dashboards/grafana:/etc/grafana/provisioning/dashboards:ro
+    depends_on:
+      - postgres
+    restart: unless-stopped
+
+  # ── Prometheus ────────────────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.48.0
+    container_name: finops-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ../../config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=30d"
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  grafana_data:
+  prometheus_data:
+  reports_data:
+
+networks:
+  default:
+    name: finops-network
